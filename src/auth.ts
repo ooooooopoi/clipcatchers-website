@@ -58,6 +58,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
             clientId: process.env.AUTH_DISCORD_ID,
             clientSecret: process.env.AUTH_DISCORD_SECRET,
             authorization: { params: { scope: "identify email" } },
+            // Discord now sends `iss` back with the sign-in (RFC 9207) and
+            // Auth.js checks it against the provider's issuer. Its Discord
+            // provider sets none, so the check compared against a placeholder
+            // ("https://authjs.dev") and failed every Discord sign-in: Discord
+            // authorised, then the site bounced people back to the login page
+            // (2026-11-13). This is the value Discord publishes at
+            // https://discord.com/.well-known/oauth-authorization-server.
+            issuer: "https://discord.com",
           }),
         ]
       : []),
