@@ -76,24 +76,31 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         // clips, wallets and payouts on. That is the whole reason this works
         // without a mapping table, so it is matched on before email.
         const discordId = account.providerAccountId;
+        if (!discordId) return false;
         const email = user.email?.toLowerCase();
-        if (!discordId || !email) {
-          // Discord only returns an address when it is verified and the email
-          // scope was granted. Without one there is no User row to make, since
-          // email is required and unique.
-          return false;
-        }
 
         const byDiscord = await prisma.user.findUnique({ where: { discordId } });
         // Falls back to email so somebody who already has an account — a
         // client, or a clipper who signed up before this existed — links to it
         // rather than getting a second row and an empty balance.
         const existing =
-          byDiscord ?? (await prisma.user.findUnique({ where: { email } }));
+          byDiscord ?? (email ? await prisma.user.findUnique({ where: { email } }) : null);
 
-        const row =
-          existing ??
-          (await prisma.user.create({
+        let row = existing;
+        if (!row) {
+          if (!email) {
+            // Discord only returns an address when it is verified and the
+            // email scope was granted. Without one there is no User row to
+            // make, since email is required and unique.
+            //
+            // Only refused here, when there is no row to sign into. A client
+            // the team assigned a campaign to already has one, keyed on this
+            // snowflake (the ingest's placeholder) — turning them away for an
+            // unverified Discord email locked a new client out of their own
+            // campaign.
+            return false;
+          }
+          row = await prisma.user.create({
             data: {
               email,
               discordId,
@@ -110,7 +117,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
               // Discord has already proved the address.
               emailVerified: new Date(),
             },
-          }));
+          });
+        }
 
         if (existing) {
           await prisma.user.update({
