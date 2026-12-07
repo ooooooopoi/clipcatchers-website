@@ -281,11 +281,11 @@ export default async function CampaignDetailPage({
         </div>
       </div>
 
-      <Card className="mt-4">
+      <Card id="clips" className="mt-4 scroll-mt-24">
         <CardHeader className="pb-3">
           <CardTitle className="text-base">Clips</CardTitle>
           <CardDescription>
-            Every approved clip running on this campaign. Open any one to see the live post.
+            Up to 200 approved clips, ranked by views. Open a clip to see the live post.
           </CardDescription>
         </CardHeader>
         <CardContent>
