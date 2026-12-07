@@ -43,9 +43,9 @@ type DashboardData = Awaited<ReturnType<typeof getDashboardData>>;
  */
 export function DashboardView({ data }: { data: DashboardData }) {
   const { totals } = data;
-  const budgetPct = totals.budgetCents
-    ? Math.min(100, (totals.spentCents / totals.budgetCents) * 100)
-    : 0;
+  const balance = totals.budgetCents - totals.spentCents;
+  const recent = data.series.slice(-15).reduce((sum, day) => sum + day.views, 0);
+  const previous = data.series.slice(-30, -15).reduce((sum, day) => sum + day.views, 0);
   const trend = Math.round(data.viewsTrend);
 
   // Nothing to report yet. The alternative is a page-high "0" over an empty
@@ -58,31 +58,21 @@ export function DashboardView({ data }: { data: DashboardData }) {
     <div>
       <header className="flex flex-col gap-6 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
-          <p className="eyebrow text-muted-foreground">Across every campaign</p>
-          {/* The figure and its unit are one phrase, so they share a line-height
-              and sit as a block. `display` carries leading of its own. */}
+          <h1 className="eyebrow text-muted-foreground">All campaigns · Lifetime views</h1>
           <p className="display mt-3 text-6xl sm:text-7xl lg:text-8xl">
             {formatCompact(totals.views)}
           </p>
-          <p className="display-sm mt-2 text-lg text-muted-foreground sm:text-xl">
-            Views delivered
+          <p className="mt-3 text-sm text-muted-foreground">
+            <span className="font-mono font-medium text-foreground">{formatNumber(recent)}</span>
+            {" "}views in the last 15 days
+            {previous > 0 && (
+              <span className="block sm:ml-2 sm:inline">
+                <span className={trend < 0 ? "text-warning" : "text-foreground"}>
+                  {trend > 0 ? "+" : ""}{trend}%
+                </span>{" "}vs. the previous 15 days
+              </span>
+            )}
           </p>
-
-          {totals.views > 0 && (
-            <p className="mt-4 flex flex-wrap items-baseline gap-x-2 text-sm">
-              <span
-                className={
-                  trend >= 0 ? "font-mono font-medium text-success" : "font-mono font-medium text-warning"
-                }
-              >
-                {trend >= 0 ? "+" : ""}
-                {trend}%
-              </span>
-              <span className="text-muted-foreground">
-                last 15 days against the 15 before
-              </span>
-            </p>
-          )}
         </div>
 
         {/* Black fill, like every primary action on the public site. The
@@ -97,34 +87,13 @@ export function DashboardView({ data }: { data: DashboardData }) {
         </Link>
       </header>
 
-      {/* The curve belongs to the number above it, so it sits in the same
-          block under a rule rather than in a card of its own. */}
-      <section className="mt-8 border-t border-border pt-6">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="eyebrow text-muted-foreground">Last 30 days</h2>
-          <Link
-            href="/analytics"
-            className="inline-flex items-center gap-1 text-sm text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
-          >
-            Full analytics
-            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-          </Link>
-        </div>
-        <div className="-ml-2 mt-2">
-          <AreaTrend
-            data={data.cumulative}
-            smooth
-            keys={[
-              { key: "views", label: "Views", color: "hsl(var(--foreground))" },
-              { key: "reach", label: REACH_LABEL, color: "hsl(var(--primary))" },
-            ]}
-          />
-        </div>
-      </section>
-
-      {/* Three figures, no card chrome. Rules carry the grouping; the type does
-          the rest. */}
-      <section className="mt-2 grid border-t border-border sm:grid-cols-3 sm:divide-x sm:divide-border">
+      <section className="mt-6 grid grid-cols-2 border-y border-border sm:grid-cols-3 sm:divide-x sm:divide-border">
+        <Figure
+          label="Campaigns live"
+          value={formatNumber(totals.active)}
+          note={`${formatNumber(totals.campaigns)} in total`}
+          className="pr-3"
+        />
         <Figure
           label={REACH_LABEL}
           value={formatCompact(totals.reach)}
@@ -134,88 +103,116 @@ export function DashboardView({ data }: { data: DashboardData }) {
           // the marker, where someone questioning the number will look.
           note="Estimated, not measured"
           info={REACH_NOTE}
-          className="sm:pr-6"
+          className="border-l border-border pl-4 sm:px-5"
         />
         <Figure
-          label="Spend"
+          label="Total spend"
           value={formatCurrency(totals.spentCents)}
-          note={
-            totals.budgetCents
-              ? `${budgetPct.toFixed(0)}% of ${formatCurrency(totals.budgetCents)} budget`
-              : "No budget set"
-          }
-          className="sm:px-6"
+          note={totals.budgetCents
+            ? `${formatCurrency(Math.abs(balance))} ${balance < 0 ? "over budget" : "left"} · ${formatCurrency(totals.budgetCents)} budget`
+            : "No budget set"}
+          className="col-span-2 border-t border-border sm:col-span-1 sm:border-t-0 sm:pl-5"
         >
-          {totals.budgetCents > 0 && <Progress value={budgetPct} className="mt-3 h-1" />}
+          {totals.budgetCents > 0 && (
+            <Progress aria-label="Total budget used" value={Math.min(100, totals.spentCents / totals.budgetCents * 100)} className="mt-3 h-1" />
+          )}
         </Figure>
-        <Figure
-          label="Campaigns live"
-          value={formatNumber(totals.active)}
-          note={`${formatNumber(totals.campaigns)} in total`}
-          className="sm:pl-6"
-        />
       </section>
 
-      <ViewsByCampaign byViews={data.byViews} total={totals.views} />
+      {/* The curve belongs to the number above it, so it sits in the same
+          block under a rule rather than in a card of its own. */}
+      <section className="mt-6">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="eyebrow text-muted-foreground">Cumulative growth · Last 30 days</h2>
+          <Link
+            href="/analytics"
+            className="inline-flex items-center gap-1 text-sm text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
+          >
+            Full analytics
+            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+          </Link>
+        </div>
+        <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground">
+          <span className="flex items-center gap-2"><span className="h-0.5 w-4 bg-foreground" />Views</span>
+          <span className="flex items-center gap-2"><span className="h-0.5 w-4 bg-primary" />{REACH_LABEL}</span>
+        </div>
+        <div className="-ml-2 mt-2">
+          <AreaTrend
+            data={data.cumulative}
+            height={220}
+            smooth
+            keys={[
+              { key: "views", label: "Views", color: "hsl(var(--foreground))" },
+              { key: "reach", label: REACH_LABEL, color: "hsl(var(--primary))" },
+            ]}
+          />
+        </div>
+      </section>
 
       {data.campaigns.length > 0 && (
-        <section className="mt-10">
+        <section className="mt-8">
           <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border pb-3">
             <h2 className="display-sm text-sm">Recently updated</h2>
-            <Link
-              href="/campaigns"
-              className="inline-flex items-center gap-1 text-sm text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
-            >
-              All campaigns
-              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            <Link href="/campaigns" className="inline-flex items-center gap-1 text-sm text-primary-ink hover:underline">
+              All campaigns <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
             </Link>
           </div>
-
-          <ul>
+          <ul className="divide-y divide-border border-b border-border">
             {data.campaigns.map((campaign) => {
-              const pct = campaign.budgetCents
-                ? Math.min(100, (campaign.spentCents / campaign.budgetCents) * 100)
-                : 0;
+              const number = /^bot-(\d+)$/.exec(campaign.externalId ?? "")?.[1];
+              const href = `/campaigns/${campaign.id}`;
+              const { budgetCents, spentCents, clipCount } = campaign;
               return (
-                <li key={campaign.id}>
-                  <Link
-                    href={`/campaigns/${campaign.id}`}
-                    className="group flex flex-wrap items-center gap-4 border-b border-border px-1 py-4 transition-colors hover:bg-accent/40"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="truncate text-sm font-medium">{campaign.name}</span>
-                        <StatusBadge status={campaign.status} />
-                      </div>
-                      <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                        {campaign.brandName}
+                <li key={campaign.id} className="grid items-center gap-4 py-5 md:grid-cols-[minmax(0,1fr)_minmax(22rem,1fr)]">
+                  <div className="min-w-0">
+                    <Link href={href} className="group inline-flex max-w-full items-start gap-1 text-sm font-semibold hover:underline">
+                      {number && <span className="font-mono text-primary-ink">#{number}</span>}
+                      <span className="min-w-0 [overflow-wrap:anywhere]">{campaign.name}</span>
+                      <ArrowUpRight className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground group-hover:text-foreground" aria-hidden="true" />
+                    </Link>
+                    <div className="mt-1.5 flex items-center gap-2">
+                      <StatusBadge status={campaign.status} className="shrink-0" />
+                      <span className="truncate text-xs text-muted-foreground">{campaign.brandName}</span>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-[auto_1fr] items-start gap-4 text-sm">
+                    <div>
+                      <p className="text-xs text-muted-foreground">Views</p>
+                      <p className="mt-1 font-mono font-medium">{formatNumber(campaign.totalViews)}</p>
+                      <Link
+                        href={`${href}#clips`}
+                        aria-label={`View clips for ${number ? "#" + number + " " : ""}${campaign.name}`}
+                        className="inline-flex min-h-7 items-center gap-1 text-xs text-primary-ink hover:underline"
+                      >
+                        {formatNumber(clipCount)} {clipCount === 1 ? "clip" : "clips"}
+                        <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                      </Link>
+                    </div>
+                    <div className="min-w-0 text-right">
+                      <p className="text-xs text-muted-foreground">{budgetCents ? "Spend / budget" : "Spend"}</p>
+                      <p className="mt-1 font-mono font-medium [overflow-wrap:anywhere]">
+                        {formatCurrency(spentCents)}
+                        {budgetCents > 0 && <span className="text-muted-foreground"> / {formatCurrency(budgetCents)}</span>}
                       </p>
+                      {budgetCents > 0 ? (
+                        <Progress
+                          aria-label={`Budget used for ${campaign.name}`}
+                          value={Math.min(100, spentCents / budgetCents * 100)}
+                          className="mt-3 h-1"
+                        />
+                      ) : (
+                        <p className="mt-1 text-xs text-muted-foreground">No budget set</p>
+                      )}
                     </div>
-                    <div className="flex items-center gap-6">
-                      <div className="text-right">
-                        <p className="font-mono text-sm font-medium">
-                          {formatCompact(campaign.totalViews)}
-                        </p>
-                        <p className="text-xs text-muted-foreground">views</p>
-                      </div>
-                      <div className="hidden w-32 sm:block">
-                        <Progress value={pct} className="h-1" />
-                        <p className="mt-1.5 font-mono text-xs text-muted-foreground">
-                          {formatCurrency(campaign.spentCents)} / {formatCurrency(campaign.budgetCents)}
-                        </p>
-                      </div>
-                      <ArrowUpRight
-                        className="h-4 w-4 shrink-0 text-muted-foreground/50 transition-colors group-hover:text-foreground"
-                        aria-hidden="true"
-                      />
-                    </div>
-                  </Link>
+                  </div>
                 </li>
               );
             })}
           </ul>
         </section>
       )}
+
+      <ViewsByCampaign byViews={data.byViews} total={totals.views} />
 
       {/* The modules that were competing with the headline. Same data, kept
           where someone goes looking for it rather than where it interrupts. */}
@@ -294,7 +291,7 @@ function Figure({
   children?: React.ReactNode;
 }) {
   return (
-    <div className={`py-5 ${className ?? ""}`}>
+    <div className={`min-w-0 py-4 ${className ?? ""}`}>
       <p className="eyebrow flex items-center gap-1.5 text-muted-foreground">
         {label}
         {info ? (
@@ -311,7 +308,7 @@ function Figure({
           </Tooltip>
         ) : null}
       </p>
-      <p className="mt-2 font-mono text-2xl font-semibold tracking-tight">{value}</p>
+      <p className="mt-2 font-mono text-xl font-semibold tracking-tight [overflow-wrap:anywhere] lg:text-2xl">{value}</p>
       <p className="mt-1 text-xs text-muted-foreground">{note}</p>
       {children}
     </div>
@@ -388,7 +385,11 @@ function ViewsByCampaign({
               className="mt-1 h-2.5 w-2.5 shrink-0 rounded-sm"
               style={{ backgroundColor: `hsl(var(--foreground) / ${s.shade})` }}
             />
-            <span className="min-w-0 flex-1 truncate text-muted-foreground">{s.name}</span>
+            {s.key === "other" ? (
+              <span className="min-w-0 flex-1 text-muted-foreground">{s.name}</span>
+            ) : (
+              <Link href={`/campaigns/${s.key}`} className="min-w-0 flex-1 truncate hover:underline">{s.name}</Link>
+            )}
             <span className="font-mono text-xs tabular-nums">
               {Math.round((s.views / total) * 100)}%
             </span>
